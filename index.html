@@ -11,13 +11,16 @@
 <body>
   <header class="top">
     <h1>📸 Photo Booth</h1>
-    <p class="tag">Strike a pose. Everything stays in your browser.</p>
+    <p class="tag">Strike a pose, on your own or with a friend far away.</p>
   </header>
 
   <main class="layout">
     <section class="stage">
       <div class="viewfinder" id="viewfinder">
-        <video id="video" autoplay playsinline muted></video>
+        <div class="slots">
+          <div class="slot" id="slotA"><video id="video" autoplay playsinline muted></video><span class="who" id="labelA" hidden></span></div>
+          <div class="slot" id="slotB" hidden><video id="remoteVideo" autoplay playsinline></video><span class="who" id="labelB"></span><span class="waiting" id="waitingMsg">Waiting for your friend…</span></div>
+        </div>
         <div class="placeholder" id="placeholder">
           <p>Your camera preview will show up here.</p>
           <button class="btn primary" id="startCam">Turn on camera</button>
@@ -36,6 +39,31 @@
     </section>
 
     <aside class="panel">
+      <fieldset class="friend">
+        <legend>Long-distance booth</legend>
+        <div id="friendIdle">
+          <p class="hint">Take photos together from two devices. You'll appear side by side in every shot.</p>
+          <button class="btn primary full" id="createRoom">Invite a friend</button>
+          <div class="join-row">
+            <input type="text" id="joinCode" maxlength="12" placeholder="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+            <button class="btn" id="joinRoom">Join</button>
+          </div>
+        </div>
+        <div id="friendRoom" hidden>
+          <p class="hint" id="roomHint">Send this link to your friend:</p>
+          <div class="join-row">
+            <input type="text" id="roomLink" readonly />
+            <button class="btn" id="copyLink">Copy</button>
+          </div>
+          <p class="room-code">Room code <strong id="roomCode"></strong></p>
+          <div class="join-row">
+            <button class="btn" id="micToggle" hidden aria-pressed="true">🎙️ Mic on</button>
+            <button class="btn" id="leaveRoom">Leave</button>
+          </div>
+        </div>
+        <p class="status" id="friendStatus" aria-live="polite"></p>
+      </fieldset>
+
       <fieldset>
         <legend>Filter</legend>
         <div class="chips" id="filters"></div>
@@ -76,7 +104,7 @@
     </div>
   </dialog>
 
-  <canvas id="work" hidden></canvas>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
