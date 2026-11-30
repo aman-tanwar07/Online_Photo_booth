@@ -1,4 +1,6 @@
-# Online Photo Booth
+# Miles Apart Photo Booth
+
+![Themes](docs/screenshots/themes.png)
 
 A free, no-signup photo booth that runs entirely in the browser. Turn on your webcam, pick a filter, layout and frame, and the booth counts down and snaps a strip of photos you can download as a PNG.
 
@@ -12,7 +14,8 @@ Nothing is uploaded anywhere: the camera feed and the photos stay on your device
 - Countdown (3, 5 or 10 seconds) with a flash on each shot
 - Layouts: 4-photo strip, 3-photo strip, 2×2 grid, or a single photo
 - Filters: Natural, B&W, Noir, Sepia, Vintage, Warm, Cool, Pop (the preview matches the final photo)
-- Frames: White, Black, Pink, Mint, Lilac, Kraft and a film-strip style
+- Themes: Classic, Airmail, Retro 80s, Kawaii, Concert Night, Y2K and Film, each with its own background, photo borders, font and stickers (stickers can be turned off)
+- Pick your name and country: your flag appears on the strip with "hello" in your language, and in a two-person booth the strip shows both flags, both greetings and how many km apart you are
 - Optional caption and date printed under the photos
 - Download as PNG, or share straight from your phone where the browser supports it
 - Press <kbd>Space</kbd> to start the booth
@@ -47,4 +50,7 @@ python3 -m http.server 8000
 
 - `index.html` – page structure
 - `style.css` – styles (light and dark mode)
+- `data.js` – countries, greetings and the strip themes
+- `assets/emoji` – flag and sticker graphics from [Twemoji](https://github.com/jdecked/twemoji) (CC-BY 4.0)
+- `assets/fonts` – fonts from [Fontsource](https://fontsource.org/) (SIL Open Font License)
 - `app.js` – camera, countdown, filters, two-person rooms, strip composition and download

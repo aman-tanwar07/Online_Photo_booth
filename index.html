@@ -3,15 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Photo Booth</title>
-  <meta name="description" content="A free online photo booth. Snap a strip of photos with your webcam, add a filter and frame, and download it." />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📸</text></svg>" />
+  <title>Miles Apart Photo Booth</title>
+  <meta name="description" content="A free online photo booth for friends far apart. Snap a strip together from two devices, with your flags, your languages and a theme you love." />
+  <meta name="theme-color" content="#e8436b" />
+  <link rel="icon" href="assets/emoji/1f4f8.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <div class="bg-deco" aria-hidden="true"></div>
   <header class="top">
-    <h1>📸 Photo Booth</h1>
-    <p class="tag">Strike a pose, on your own or with a friend far away.</p>
+    <div class="brand">
+      <img src="assets/emoji/1f4f8.svg" alt="" width="40" height="40" />
+      <h1>Miles Apart <span>Photo Booth</span></h1>
+    </div>
+    <p class="tag">Strike a pose together, wherever you both are. Pick your flag, your hello and a theme.</p>
   </header>
 
   <main class="layout">
@@ -22,6 +28,7 @@
           <div class="slot" id="slotB" hidden><video id="remoteVideo" autoplay playsinline></video><span class="who" id="labelB"></span><span class="waiting" id="waitingMsg">Waiting for your friend…</span></div>
         </div>
         <div class="placeholder" id="placeholder">
+          <img src="assets/emoji/1f4f8.svg" alt="" width="64" height="64" />
           <p>Your camera preview will show up here.</p>
           <button class="btn primary" id="startCam">Turn on camera</button>
           <p class="error" id="camError" hidden></p>
@@ -34,18 +41,28 @@
       <div class="actions">
         <button class="btn primary big" id="shoot" disabled>Start the booth</button>
       </div>
+      <p class="kbd-hint">Tip: press <kbd>Space</kbd> to start</p>
 
       <div class="thumbs" id="thumbs" aria-label="Captured photos"></div>
     </section>
 
     <aside class="panel">
-      <fieldset class="friend">
-        <legend>Long-distance booth</legend>
+      <section class="card">
+        <h2><span class="step">1</span> You</h2>
+        <div class="me-row">
+          <input type="text" id="myName" maxlength="20" placeholder="Your name" autocomplete="nickname" />
+          <select id="myCountry" aria-label="Your country"></select>
+        </div>
+        <p class="hello" id="helloPreview" aria-live="polite"></p>
+      </section>
+
+      <section class="card friend">
+        <h2><span class="step">2</span> Invite a friend <small>optional</small></h2>
         <div id="friendIdle">
-          <p class="hint">Take photos together from two devices. You'll appear side by side in every shot.</p>
-          <button class="btn primary full" id="createRoom">Invite a friend</button>
+          <p class="hint">Far away? Take photos together from two devices. You'll be side by side in every shot.</p>
+          <button class="btn primary full" id="createRoom">Create a room</button>
           <div class="join-row">
-            <input type="text" id="joinCode" maxlength="12" placeholder="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+            <input type="text" id="joinCode" maxlength="12" placeholder="Got a code? Enter it" autocomplete="off" autocapitalize="characters" spellcheck="false" />
             <button class="btn" id="joinRoom">Join</button>
           </div>
         </div>
@@ -62,39 +79,37 @@
           </div>
         </div>
         <p class="status" id="friendStatus" aria-live="polite"></p>
-      </fieldset>
+      </section>
 
-      <fieldset>
-        <legend>Filter</legend>
+      <section class="card">
+        <h2><span class="step">3</span> Style</h2>
+        <h3>Theme</h3>
+        <div class="themes" id="themes"></div>
+        <label class="check"><input type="checkbox" id="stickers" checked /> Stickers</label>
+
+        <h3>Filter</h3>
         <div class="chips" id="filters"></div>
-      </fieldset>
 
-      <fieldset>
-        <legend>Layout</legend>
+        <h3>Layout</h3>
         <div class="chips" id="layouts"></div>
-      </fieldset>
 
-      <fieldset>
-        <legend>Frame</legend>
-        <div class="swatches" id="frames"></div>
-      </fieldset>
-
-      <fieldset>
-        <legend>Countdown</legend>
+        <h3>Countdown</h3>
         <div class="chips" id="timers"></div>
-      </fieldset>
 
-      <fieldset>
-        <legend>Caption</legend>
-        <input type="text" id="caption" maxlength="40" placeholder="e.g. Best night ever" />
+        <h3>Caption</h3>
+        <input type="text" id="caption" maxlength="40" placeholder="e.g. Same moon, different sky" />
         <label class="check"><input type="checkbox" id="showDate" checked /> Add today's date</label>
-      </fieldset>
+      </section>
     </aside>
   </main>
 
+  <footer class="foot">
+    <p>Your camera and photos stay on your devices. Emoji by <a href="https://github.com/jdecked/twemoji">Twemoji</a> (CC-BY 4.0).</p>
+  </footer>
+
   <dialog id="resultDialog">
     <div class="result">
-      <h2>Your strip</h2>
+      <h2>Your strip is ready</h2>
       <img id="resultImg" alt="Your photo strip" />
       <div class="actions">
         <a class="btn primary" id="download" download="photo-booth.png">Download</a>
@@ -105,6 +120,7 @@
   </dialog>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
