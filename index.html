@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Photo Booth</title>
+  <meta name="description" content="A free online photo booth. Snap a strip of photos with your webcam, add a filter and frame, and download it." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📸</text></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>📸 Photo Booth</h1>
+    <p class="tag">Strike a pose. Everything stays in your browser.</p>
+  </header>
+
+  <main class="layout">
+    <section class="stage">
+      <div class="viewfinder" id="viewfinder">
+        <video id="video" autoplay playsinline muted></video>
+        <div class="placeholder" id="placeholder">
+          <p>Your camera preview will show up here.</p>
+          <button class="btn primary" id="startCam">Turn on camera</button>
+          <p class="error" id="camError" hidden></p>
+        </div>
+        <div class="countdown" id="countdown" aria-live="assertive"></div>
+        <div class="flash" id="flash"></div>
+        <div class="shot-counter" id="shotCounter" hidden></div>
+      </div>
+
+      <div class="actions">
+        <button class="btn primary big" id="shoot" disabled>Start the booth</button>
+      </div>
+
+      <div class="thumbs" id="thumbs" aria-label="Captured photos"></div>
+    </section>
+
+    <aside class="panel">
+      <fieldset>
+        <legend>Filter</legend>
+        <div class="chips" id="filters"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Layout</legend>
+        <div class="chips" id="layouts"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Frame</legend>
+        <div class="swatches" id="frames"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Countdown</legend>
+        <div class="chips" id="timers"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Caption</legend>
+        <input type="text" id="caption" maxlength="40" placeholder="e.g. Best night ever" />
+        <label class="check"><input type="checkbox" id="showDate" checked /> Add today's date</label>
+      </fieldset>
+    </aside>
+  </main>
+
+  <dialog id="resultDialog">
+    <div class="result">
+      <h2>Your strip</h2>
+      <img id="resultImg" alt="Your photo strip" />
+      <div class="actions">
+        <a class="btn primary" id="download" download="photo-booth.png">Download</a>
+        <button class="btn" id="share" hidden>Share</button>
+        <button class="btn" id="retake">Take another</button>
+      </div>
+    </div>
+  </dialog>
+
+  <canvas id="work" hidden></canvas>
+  <script src="app.js"></script>
+</body>
+</html>
