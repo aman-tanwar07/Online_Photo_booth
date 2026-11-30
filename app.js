@@ -23,15 +23,7 @@
     { id: "single", name: "Single", shots: 1, cols: 1 },
   ];
 
-  const FRAMES = [
-    { id: "white", name: "White", bg: "#ffffff", ink: "#2a2024" },
-    { id: "black", name: "Black", bg: "#141414", ink: "#f5f5f5" },
-    { id: "pink", name: "Pink", bg: "#ffc8d8", ink: "#6b1f38" },
-    { id: "mint", name: "Mint", bg: "#bff0dc", ink: "#1d4d3c" },
-    { id: "lilac", name: "Lilac", bg: "#d9ccff", ink: "#35266b" },
-    { id: "kraft", name: "Kraft", bg: "#c9a27a", ink: "#3b2a18" },
-    { id: "film", name: "Film", bg: "#1b1b1b", ink: "#f2c14e", film: true },
-  ];
+  const { COUNTRIES, THEMES, flagFile, flagEmoji, distanceKm, rng, roundRect } = window.BOOTH_DATA;
 
   const TIMERS = [3, 5, 10];
 
@@ -42,7 +34,8 @@
   const state = {
     filter: FILTERS[0],
     layout: LAYOUTS[0],
-    frame: FRAMES[0],
+    theme: THEMES[0],
+    stickers: true,
     timer: 3,
     stream: null,
     busy: false,
@@ -59,7 +52,15 @@
     call: null, // media connection
     micStream: null,
     connected: false,
+    friend: { name: "", country: "" },
   };
+
+  // This person's name and country (the friend's arrive over the connection).
+  const me = { name: "", country: "" };
+  try {
+    const saved = JSON.parse(localStorage.getItem("booth-me") || "null");
+    if (saved) Object.assign(me, { name: String(saved.name || "").slice(0, 20), country: String(saved.country || "") });
+  } catch {}
 
   // ---------- DOM ----------
   const $ = (id) => document.getElementById(id);
@@ -93,6 +94,29 @@
   const roomCodeEl = $("roomCode");
   const joinCode = $("joinCode");
   const micToggle = $("micToggle");
+  const stickersToggle = $("stickers");
+  const myName = $("myName");
+  const myCountry = $("myCountry");
+  const helloPreview = $("helloPreview");
+
+  // ---------- Emoji images (flags and stickers) ----------
+  // Twemoji SVGs have no width/height, which some browsers refuse to draw, so add them.
+  const emojiCache = new Map();
+  function loadEmoji(file) {
+    if (!emojiCache.has(file)) {
+      emojiCache.set(file, fetch(`assets/emoji/${file}.svg`)
+        .then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))))
+        .then((svg) => new Promise((resolve) => {
+          const sized = svg.replace("<svg ", '<svg width="144" height="144" ');
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(sized);
+        }))
+        .catch(() => null));
+    }
+    return emojiCache.get(file);
+  }
 
   // ---------- Option pickers ----------
   // Every setting goes through setSetting so a change on one device shows up on the other.
@@ -117,20 +141,70 @@
   makeChips("layout", $("layouts"), LAYOUTS, (l) => l.name);
   makeChips("timer", $("timers"), TIMERS, (t) => `${t}s`);
 
-  const frames = $("frames");
-  FRAMES.forEach((fr) => {
+  // Theme cards with a tiny painted preview of each strip style
+  const themesEl = $("themes");
+  THEMES.forEach((th) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "swatch";
-    b.title = fr.name;
-    b.setAttribute("aria-label", `${fr.name} frame`);
-    b.style.background = fr.film ? `repeating-linear-gradient(90deg, ${fr.bg} 0 6px, #444 6px 9px)` : fr.bg;
-    b.addEventListener("click", () => setSetting("frame", fr));
-    frames.appendChild(b);
+    b.className = "theme-card";
+    b.title = th.name;
+    const cv = document.createElement("canvas");
+    cv.width = 120;
+    cv.height = 160;
+    const cx = cv.getContext("2d");
+    th.bg(cx, 120, 160);
+    cx.fillStyle = "rgba(120,120,130,.55)";
+    for (const y of [16, 66]) {
+      if (th.border) { cx.fillStyle = th.border.color; cx.fillRect(14, y - 3, 92, 46); }
+      cx.fillStyle = "rgba(150,150,160,.75)";
+      cx.fillRect(17, y, 86, 40);
+    }
+    const label = document.createElement("span");
+    label.textContent = th.name;
+    b.append(cv, label);
+    loadEmoji(th.icon).then((img) => img && cx.drawImage(img, 76, 112, 36, 36));
+    b.addEventListener("click", () => setSetting("theme", th));
+    themesEl.appendChild(b);
   });
-  refreshers.frame = () =>
-    [...frames.children].forEach((c, i) => c.setAttribute("aria-pressed", String(FRAMES[i] === state.frame)));
-  refreshers.frame();
+  refreshers.theme = () => {
+    [...themesEl.children].forEach((c, i) => c.setAttribute("aria-pressed", String(THEMES[i] === state.theme)));
+    document.documentElement.style.setProperty("--accent", state.theme.accent);
+    document.documentElement.style.setProperty("--accent-ink", state.theme.accentInk || "#ffffff");
+  };
+  refreshers.stickers = () => { stickersToggle.checked = state.stickers; };
+
+  // ---------- You: name and country ----------
+  myCountry.innerHTML = '<option value="">Pick your country…</option>' +
+    COUNTRIES.map((c) => `<option value="${c.code}">${flagEmoji(c.code)} ${c.name}</option>`).join("");
+  myName.value = me.name;
+  myCountry.value = me.country;
+
+  function profileChanged() {
+    me.name = myName.value.trim().slice(0, 20);
+    me.country = myCountry.value;
+    try { localStorage.setItem("booth-me", JSON.stringify(me)); } catch {}
+    updateLabels();
+    send({ t: "profile", ...me });
+  }
+  myName.addEventListener("input", profileChanged);
+  myCountry.addEventListener("change", profileChanged);
+
+  function personLabel(p, fallback) {
+    const c = COUNTRIES.find((x) => x.code === p.country);
+    return `${c ? flagEmoji(c.code) + " " : ""}${p.name || fallback}`;
+  }
+
+  function updateLabels() {
+    const c = COUNTRIES.find((x) => x.code === me.country);
+    helloPreview.textContent = c ? `${flagEmoji(c.code)} ${c.hello}` : "";
+    labelA.textContent = personLabel(me, "You");
+    labelB.textContent = personLabel(room.friend, "Your friend");
+    labelA.hidden = !room.role && !me.name && !me.country;
+  }
+
+  stickersToggle.addEventListener("change", () => setSetting("stickers", stickersToggle.checked));
+  for (const k of Object.keys(refreshers)) refreshers[k]();
+  updateLabels();
 
   function applyPreviewFilter() {
     const css = cssFilter(state.filter.ops);
@@ -150,7 +224,8 @@
     return {
       filter: state.filter.id,
       layout: state.layout.id,
-      frame: state.frame.id,
+      theme: state.theme.id,
+      stickers: state.stickers,
       timer: state.timer,
       caption: captionInput.value,
       showDate: showDate.checked,
@@ -160,10 +235,11 @@
   function applySettings(s) {
     const f = FILTERS.find((x) => x.id === s.filter);
     const l = LAYOUTS.find((x) => x.id === s.layout);
-    const fr = FRAMES.find((x) => x.id === s.frame);
+    const th = THEMES.find((x) => x.id === s.theme);
     if (f) setSetting("filter", f, true);
     if (l) setSetting("layout", l, true);
-    if (fr) setSetting("frame", fr, true);
+    if (th) setSetting("theme", th, true);
+    if (typeof s.stickers === "boolean") setSetting("stickers", s.stickers, true);
     if (TIMERS.includes(s.timer)) setSetting("timer", s.timer, true);
     if (typeof s.caption === "string" && captionInput.value !== s.caption) captionInput.value = s.caption.slice(0, 40);
     if (typeof s.showDate === "boolean") showDate.checked = s.showDate;
@@ -291,7 +367,7 @@
         thumbs.appendChild(t);
         if (i < total - 1) await sleep(700);
       }
-      await showResult(composeStrip(state.shots));
+      await showResult(await composeStrip(state.shots));
     } finally {
       shotCounter.hidden = true;
       state.busy = false;
@@ -346,10 +422,8 @@
     const inRoom = !!room.role;
     viewfinder.classList.toggle("duo", inRoom);
     slotB.hidden = !inRoom;
-    labelA.hidden = !inRoom;
     waitingMsg.hidden = room.connected;
-    labelA.textContent = "You";
-    labelB.textContent = "Your friend";
+    updateLabels();
     // keep the host on the left on both screens
     const slots = slotB.parentElement;
     const slotA = $("slotA");
@@ -445,6 +519,7 @@
     room.conn = conn;
     conn.on("open", () => {
       if (room.role === "host") send({ t: "settings", ...settingsPayload() });
+      send({ t: "profile", ...me });
       markConnected();
     });
     conn.on("data", onMessage);
@@ -475,6 +550,13 @@
   function onMessage(msg) {
     if (!msg || typeof msg !== "object") return;
     if (msg.t === "settings") applySettings(msg);
+    else if (msg.t === "profile") {
+      room.friend = {
+        name: String(msg.name || "").slice(0, 20),
+        country: COUNTRIES.some((c) => c.code === msg.country) ? msg.country : "",
+      };
+      updateLabels();
+    }
     else if (msg.t === "start") {
       applySettings(msg);
       runSession(true);
@@ -521,7 +603,7 @@
     if (room.conn && room.conn.open) { try { room.conn.send({ t: "bye" }); } catch {} }
     if (room.peer) { try { room.peer.destroy(); } catch {} }
     if (room.micStream) room.micStream.getTracks().forEach((t) => t.stop());
-    Object.assign(room, { peer: null, role: null, code: null, conn: null, call: null, micStream: null, connected: false });
+    Object.assign(room, { peer: null, role: null, code: null, conn: null, call: null, micStream: null, connected: false, friend: { name: "", country: "" } });
     remoteVideo.srcObject = null;
     if (location.hash.startsWith("#room=")) history.replaceState(null, "", location.pathname + location.search);
     if (!keepStatus) setStatus("");
@@ -556,75 +638,217 @@
     setStatus("Your friend invited you! Press Join to start your camera and connect.", "ok");
   }
 
-  // ---------- Compose ----------
-  function composeStrip(shots) {
-    const { cols } = state.layout;
-    const fr = state.frame;
-    const rows = Math.ceil(shots.length / cols);
-    const scale = cols === 1 ? 0.75 : 0.6; // keep output a sensible size
-    const pw = Math.round(PHOTO_W * scale), ph = Math.round(PHOTO_H * scale);
-    const pad = fr.film ? 70 : 40;
-    const gap = 20;
-    const caption = captionInput.value.trim();
-    const dateText = showDate.checked
-      ? new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
-      : "";
-    const footer = caption || dateText ? 130 : 40;
+  const fontsReady = (theme) =>
+    Promise.all(theme.fonts.flatMap((f) => [document.fonts.load(`700 40px "${f}"`), document.fonts.load(`400 40px "${f}"`)]))
+      .catch(() => {});
 
+  // ---------- Compose ----------
+  function sides() {
+    // left/right people in the photo: host on the left on both screens
+    if (!room.connected) return [me];
+    return room.role === "host" ? [me, room.friend] : [room.friend, me];
+  }
+
+  async function composeStrip(shots) {
+    const { cols } = state.layout;
+    const th = state.theme;
+    const people = sides();
+    const duo = people.length === 2;
+    const countryOf = (p) => COUNTRIES.find((c) => c.code === p.country);
+
+    await fontsReady(th);
+    const flagImgs = await Promise.all(people.map((p) => (countryOf(p) ? loadEmoji(flagFile(p.country)) : null)));
+    const stickerImgs = state.stickers ? (await Promise.all(th.stickers.map(loadEmoji))).filter(Boolean) : [];
+    const planeImg = duo ? await loadEmoji("2708") : null;
+
+    const rows = Math.ceil(shots.length / cols);
+    const scale = cols === 1 ? 0.75 : 0.6;
+    const pw = Math.round(PHOTO_W * scale), ph = Math.round(PHOTO_H * scale);
+    const pad = th.pad;
+    const gap = 22;
     const W = pad * 2 + cols * pw + (cols - 1) * gap;
+    const textW = W - pad * 2 - 20;
+
+    // ----- footer lines -----
+    const [titleFont, bodyFont] = th.fonts;
+    const lines = [];
+    const caption = captionInput.value.trim();
+    if (caption) lines.push({ parts: [caption], font: titleFont, weight: 700, size: cols === 1 ? 42 : 46, ink: th.ink, glow: th.glow });
+
+    const named = people.map((p, i) => p.name || (duo ? (countryOf(p) ? countryOf(p).name : (i === 0 ? "Friend 1" : "Friend 2")) : ""));
+    if (duo) {
+      const parts = [];
+      if (flagImgs[0]) parts.push({ img: flagImgs[0] });
+      parts.push(named[0]);
+      parts.push(planeImg ? { img: planeImg, small: true } : "&");
+      parts.push(named[1]);
+      if (flagImgs[1]) parts.push({ img: flagImgs[1] });
+      lines.push({ parts, font: bodyFont, weight: 700, size: 30, ink: th.ink });
+    } else if (people[0].name || flagImgs[0]) {
+      const parts = [];
+      if (flagImgs[0]) parts.push({ img: flagImgs[0] });
+      if (people[0].name) parts.push(people[0].name);
+      lines.push({ parts, font: bodyFont, weight: 700, size: 30, ink: th.ink });
+    }
+
+    const hellos = [...new Set(people.map((p) => countryOf(p)).filter(Boolean).map((c) => c.hello))];
+    if (hellos.length) lines.push({ parts: [hellos.join("  ·  ")], font: bodyFont, weight: 400, size: 28, ink: th.subInk });
+
+    const meta = [];
+    const cs = people.map(countryOf);
+    if (duo && cs[0] && cs[1] && cs[0].code !== cs[1].code) meta.push(`${distanceKm(cs[0], cs[1]).toLocaleString()} km apart`);
+    if (showDate.checked) meta.push(new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }));
+    if (meta.length) lines.push({ parts: [meta.join("  ·  ")], font: bodyFont, weight: 400, size: 22, ink: th.subInk });
+
+    const lineH = (l) => Math.round(l.size * 1.45);
+    const footer = lines.length ? 36 + lines.reduce((a, l) => a + lineH(l), 0) + 24 : 40;
     const H = pad + rows * ph + (rows - 1) * gap + footer;
+
     const c = document.createElement("canvas");
     c.width = W;
     c.height = H;
     const ctx = c.getContext("2d");
+    th.bg(ctx, W, H);
 
-    ctx.fillStyle = fr.bg;
-    ctx.fillRect(0, 0, W, H);
+    // ----- photos -----
+    const boxes = shots.map((s, i) => {
+      const col = i % cols, row = Math.floor(i / cols);
+      return { x: pad + col * (pw + gap), y: pad + row * (ph + gap), s };
+    });
+    for (const { x, y, s } of boxes) drawPhoto(ctx, s, x, y, pw, ph, th.border);
 
-    if (fr.film) {
-      // sprocket holes down both sides
-      ctx.fillStyle = "#f4f4f4";
-      const holeW = 22, holeH = 16, step = 40;
-      for (let y = 14; y < H - holeH; y += step) {
-        roundRect(ctx, 18, y, holeW, holeH, 4);
-        roundRect(ctx, W - 18 - holeW, y, holeW, holeH, 4);
-      }
+    // country flag tags on the first photo, one per person
+    if (flagImgs.some(Boolean)) {
+      const { x, y } = boxes[0];
+      const half = duo ? pw / 2 : pw;
+      flagImgs.forEach((img, i) => {
+        if (!img) return;
+        drawTag(ctx, img, x + i * half + 12, y + 12, 44);
+      });
     }
 
-    shots.forEach((s, i) => {
-      const col = i % cols, row = Math.floor(i / cols);
-      const x = pad + col * (pw + gap);
-      const y = pad + row * (ph + gap);
-      ctx.drawImage(s, x, y, pw, ph);
-    });
+    // ----- stickers -----
+    if (stickerImgs.length) {
+      const r = rng(state.layout.shots * 31 + cols * 7 + th.stickers.length);
+      const size = cols === 1 ? 70 : 64;
+      boxes.forEach(({ x, y }, i) => {
+        const img = stickerImgs[i % stickerImgs.length];
+        const corner = (i + (cols === 2 ? Math.floor(i / 2) : 0)) % 4;
+        const cx = corner % 3 === 0 ? x + 6 : x + pw - 6; // 0,3 left; 1,2 right
+        const cy = corner < 2 ? y + 6 : y + ph - 6;
+        if (i === 0 && corner === 0 && flagImgs.some(Boolean)) return; // don't cover the flag tag
+        drawSticker(ctx, img, cx, cy, size * (0.85 + r() * 0.3), (r() - 0.5) * 0.7);
+      });
+      // a couple in the footer corners
+      const fy = H - footer / 2;
+      drawSticker(ctx, stickerImgs[(boxes.length) % stickerImgs.length], pad * 0.9, fy, 52, -0.25);
+      drawSticker(ctx, stickerImgs[(boxes.length + 1) % stickerImgs.length], W - pad * 0.9, fy, 52, 0.25);
+    }
 
-    ctx.fillStyle = fr.ink;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const footTop = H - footer;
-    if (caption && dateText) {
-      ctx.font = `700 ${cols === 1 ? 38 : 40}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-      ctx.fillText(caption, W / 2, footTop + footer * 0.42, W - pad * 2);
-      ctx.font = `400 24px system-ui, -apple-system, "Segoe UI", sans-serif`;
-      ctx.globalAlpha = 0.75;
-      ctx.fillText(dateText, W / 2, footTop + footer * 0.75, W - pad * 2);
-      ctx.globalAlpha = 1;
-    } else if (caption || dateText) {
-      ctx.font = `700 ${caption ? 38 : 28}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-      ctx.fillText(caption || dateText, W / 2, footTop + footer / 2, W - pad * 2);
+    if (th.postmark) drawPostmark(ctx, boxes[0].x + pw - 70, boxes[0].y + ph - 8, th);
+
+    // ----- footer text -----
+    let ty = H - footer + 36;
+    for (const l of lines) {
+      drawRichLine(ctx, l, W / 2, ty + lineH(l) / 2, textW);
+      ty += lineH(l);
     }
     return c;
   }
 
-  function roundRect(ctx, x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
+  function drawPhoto(ctx, s, x, y, w, h, border) {
+    ctx.save();
+    if (border) {
+      const bw = border.width;
+      const r = border.radius || 0;
+      if (border.shadow) { ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3; }
+      if (border.glow) { ctx.shadowColor = border.glow; ctx.shadowBlur = 18; }
+      ctx.fillStyle = border.color;
+      roundRect(ctx, x - bw, y - bw, w + bw * 2, h + bw * 2, r ? r + bw : 0);
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      if (r) { roundRect(ctx, x, y, w, h, r); ctx.clip(); }
+    }
+    ctx.drawImage(s, x, y, w, h);
+    ctx.restore();
+  }
+
+  function drawTag(ctx, img, x, y, size) {
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,.92)";
+    ctx.shadowColor = "rgba(0,0,0,.25)";
+    ctx.shadowBlur = 6;
+    roundRect(ctx, x, y, size + 12, size * 0.75 + 8, 8);
     ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.drawImage(img, x + 6, y + 4 - size * 0.125, size, size);
+    ctx.restore();
+  }
+
+  function drawSticker(ctx, img, cx, cy, size, rot) {
+    if (!img) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.shadowColor = "rgba(0,0,0,.28)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+    ctx.drawImage(img, -size / 2, -size / 2, size, size);
+    ctx.restore();
+  }
+
+  function drawPostmark(ctx, cx, cy, th) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.22);
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = th.subInk;
+    ctx.fillStyle = th.subInk;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, 0, 38, 0, Math.PI * 2); ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `700 13px "Space Mono", monospace`;
+    ctx.fillText("PAR AVION", 0, -12);
+    ctx.font = `700 12px "Space Mono", monospace`;
+    ctx.fillText(new Date().toLocaleDateString(undefined, { day: "2-digit", month: "short" }).toUpperCase(), 0, 6);
+    ctx.font = `400 10px "Space Mono", monospace`;
+    ctx.fillText("✦ BOOTH ✦", 0, 22);
+    ctx.restore();
+  }
+
+  // Draw a centred line made of text pieces and inline images, shrinking it to fit.
+  function drawRichLine(ctx, line, cx, cy, maxW) {
+    let size = line.size;
+    const fontStr = (sz) => `${line.weight} ${sz}px "${line.font}", "DM Sans", system-ui, sans-serif`;
+    const space = () => size * 0.3;
+    const measure = () => {
+      ctx.font = fontStr(size);
+      return line.parts.reduce((w, p, i) => w + (i ? space() : 0) + (typeof p === "string" ? ctx.measureText(p).width : size * (p.small ? 0.9 : 1.15)), 0);
+    };
+    let total = measure();
+    while (total > maxW && size > 12) { size -= 2; total = measure(); }
+    ctx.save();
+    ctx.font = fontStr(size);
+    ctx.fillStyle = line.ink;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    if (line.glow) { ctx.shadowColor = line.glow; ctx.shadowBlur = 16; }
+    let x = cx - total / 2;
+    line.parts.forEach((p, i) => {
+      if (i) x += space();
+      if (typeof p === "string") {
+        ctx.fillText(p, x, cy);
+        x += ctx.measureText(p).width;
+      } else {
+        const s = size * (p.small ? 0.9 : 1.15);
+        ctx.drawImage(p.img, x, cy - s / 2, s, s);
+        x += s;
+      }
+    });
+    ctx.restore();
   }
 
   // ---------- Result ----------
