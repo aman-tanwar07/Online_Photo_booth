@@ -49,9 +49,27 @@
     shots: [], // canvases
   };
 
+  // Two-person session. The host is always on the left, the guest on the right,
+  // so both friends get the same picture.
+  const room = {
+    peer: null,
+    role: null, // "host" | "guest"
+    code: null,
+    conn: null, // data connection
+    call: null, // media connection
+    micStream: null,
+    connected: false,
+  };
+
   // ---------- DOM ----------
   const $ = (id) => document.getElementById(id);
   const video = $("video");
+  const remoteVideo = $("remoteVideo");
+  const viewfinder = $("viewfinder");
+  const slotB = $("slotB");
+  const labelA = $("labelA");
+  const labelB = $("labelB");
+  const waitingMsg = $("waitingMsg");
   const placeholder = $("placeholder");
   const startCam = $("startCam");
   const camError = $("camError");
@@ -67,31 +85,37 @@
   const downloadLink = $("download");
   const shareBtn = $("share");
   const retakeBtn = $("retake");
+  const friendIdle = $("friendIdle");
+  const friendRoom = $("friendRoom");
+  const friendStatus = $("friendStatus");
+  const roomHint = $("roomHint");
+  const roomLink = $("roomLink");
+  const roomCodeEl = $("roomCode");
+  const joinCode = $("joinCode");
+  const micToggle = $("micToggle");
 
   // ---------- Option pickers ----------
-  function makeChips(container, items, label, isActive, onPick) {
+  // Every setting goes through setSetting so a change on one device shows up on the other.
+  const refreshers = {};
+
+  function makeChips(key, container, items, label) {
     container.innerHTML = "";
     items.forEach((item) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "chip";
       b.textContent = label(item);
-      b.setAttribute("aria-pressed", String(isActive(item)));
-      b.addEventListener("click", () => {
-        if (state.busy) return;
-        onPick(item);
-        [...container.children].forEach((c, i) => c.setAttribute("aria-pressed", String(isActive(items[i]))));
-      });
+      b.addEventListener("click", () => setSetting(key, item));
       container.appendChild(b);
     });
+    refreshers[key] = () =>
+      [...container.children].forEach((c, i) => c.setAttribute("aria-pressed", String(items[i] === state[key])));
+    refreshers[key]();
   }
 
-  makeChips($("filters"), FILTERS, (f) => f.name, (f) => f === state.filter, (f) => {
-    state.filter = f;
-    video.style.filter = cssFilter(f.ops);
-  });
-  makeChips($("layouts"), LAYOUTS, (l) => l.name, (l) => l === state.layout, (l) => { state.layout = l; });
-  makeChips($("timers"), TIMERS, (t) => `${t}s`, (t) => t === state.timer, (t) => { state.timer = t; });
+  makeChips("filter", $("filters"), FILTERS, (f) => f.name);
+  makeChips("layout", $("layouts"), LAYOUTS, (l) => l.name);
+  makeChips("timer", $("timers"), TIMERS, (t) => `${t}s`);
 
   const frames = $("frames");
   FRAMES.forEach((fr) => {
@@ -101,21 +125,60 @@
     b.title = fr.name;
     b.setAttribute("aria-label", `${fr.name} frame`);
     b.style.background = fr.film ? `repeating-linear-gradient(90deg, ${fr.bg} 0 6px, #444 6px 9px)` : fr.bg;
-    b.setAttribute("aria-pressed", String(fr === state.frame));
-    b.addEventListener("click", () => {
-      if (state.busy) return;
-      state.frame = fr;
-      [...frames.children].forEach((c, i) => c.setAttribute("aria-pressed", String(FRAMES[i] === fr)));
-    });
+    b.addEventListener("click", () => setSetting("frame", fr));
     frames.appendChild(b);
   });
+  refreshers.frame = () =>
+    [...frames.children].forEach((c, i) => c.setAttribute("aria-pressed", String(FRAMES[i] === state.frame)));
+  refreshers.frame();
+
+  function applyPreviewFilter() {
+    const css = cssFilter(state.filter.ops);
+    video.style.filter = css;
+    remoteVideo.style.filter = css;
+  }
+
+  function setSetting(key, value, fromPeer = false) {
+    if (state.busy && !fromPeer) return;
+    state[key] = value;
+    refreshers[key]();
+    if (key === "filter") applyPreviewFilter();
+    if (!fromPeer) send({ t: "settings", ...settingsPayload() });
+  }
+
+  function settingsPayload() {
+    return {
+      filter: state.filter.id,
+      layout: state.layout.id,
+      frame: state.frame.id,
+      timer: state.timer,
+      caption: captionInput.value,
+      showDate: showDate.checked,
+    };
+  }
+
+  function applySettings(s) {
+    const f = FILTERS.find((x) => x.id === s.filter);
+    const l = LAYOUTS.find((x) => x.id === s.layout);
+    const fr = FRAMES.find((x) => x.id === s.frame);
+    if (f) setSetting("filter", f, true);
+    if (l) setSetting("layout", l, true);
+    if (fr) setSetting("frame", fr, true);
+    if (TIMERS.includes(s.timer)) setSetting("timer", s.timer, true);
+    if (typeof s.caption === "string" && captionInput.value !== s.caption) captionInput.value = s.caption.slice(0, 40);
+    if (typeof s.showDate === "boolean") showDate.checked = s.showDate;
+  }
+
+  captionInput.addEventListener("input", () => send({ t: "settings", ...settingsPayload() }));
+  showDate.addEventListener("change", () => send({ t: "settings", ...settingsPayload() }));
 
   // ---------- Camera ----------
   async function startCamera() {
+    if (state.stream) return true;
     camError.hidden = true;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showCamError("Your browser can't access a camera here. Try a recent Chrome, Firefox or Safari, and make sure the page is served over https.");
-      return;
+      return false;
     }
     try {
       state.stream = await navigator.mediaDevices.getUserMedia({
@@ -125,7 +188,8 @@
       video.srcObject = state.stream;
       await video.play().catch(() => {});
       placeholder.hidden = true;
-      shootBtn.disabled = false;
+      updateShootButton();
+      return true;
     } catch (err) {
       const msg = err && err.name === "NotAllowedError"
         ? "Camera access was blocked. Allow it in your browser's site settings and try again."
@@ -133,6 +197,7 @@
           ? "No camera was found on this device."
           : "Couldn't start the camera: " + (err && err.message ? err.message : err);
       showCamError(msg);
+      return false;
     }
   }
   function showCamError(msg) {
@@ -140,6 +205,12 @@
     camError.hidden = false;
   }
   startCam.addEventListener("click", startCamera);
+
+  function updateShootButton() {
+    const waitingForFriend = room.role && !room.connected;
+    shootBtn.disabled = !state.stream || state.busy || waitingForFriend;
+    shootBtn.textContent = room.connected ? "Start the booth together" : "Start the booth";
+  }
 
   // ---------- Capture flow ----------
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -158,31 +229,51 @@
     flashEl.classList.add("on");
   }
 
+  // Draw a video into the box (dx,dy,dw,dh), center-cropped to fill it and mirrored
+  // so it matches the selfie-style preview.
+  function drawCover(ctx, v, dx, dy, dw, dh) {
+    const vw = v.videoWidth, vh = v.videoHeight;
+    if (!vw || !vh) {
+      ctx.fillStyle = "#222";
+      ctx.fillRect(dx, dy, dw, dh);
+      return;
+    }
+    const target = dw / dh;
+    let sw = vw, sh = vh;
+    if (vw / vh > target) sw = vh * target; else sh = vw / target;
+    const sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+    ctx.save();
+    ctx.translate(dx + dw, dy);
+    ctx.scale(-1, 1);
+    ctx.drawImage(v, sx, sy, sw, sh, 0, 0, dw, dh);
+    ctx.restore();
+  }
+
   function grabFrame() {
-    const vw = video.videoWidth, vh = video.videoHeight;
     const c = document.createElement("canvas");
     c.width = PHOTO_W;
     c.height = PHOTO_H;
     const ctx = c.getContext("2d");
-    // center-crop the camera frame to 4:3
-    const target = PHOTO_W / PHOTO_H;
-    let sw = vw, sh = vh;
-    if (vw / vh > target) sw = vh * target; else sh = vw / target;
-    const sx = (vw - sw) / 2, sy = (vh - sh) / 2;
-    // mirror so the photo matches the selfie preview
-    ctx.translate(PHOTO_W, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, PHOTO_W, PHOTO_H);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (room.connected) {
+      // host on the left, guest on the right, on both devices
+      const [left, right] = room.role === "host" ? [video, remoteVideo] : [remoteVideo, video];
+      const half = PHOTO_W / 2;
+      drawCover(ctx, left, 0, 0, half, PHOTO_H);
+      drawCover(ctx, right, half, 0, half, PHOTO_H);
+    } else {
+      drawCover(ctx, video, 0, 0, PHOTO_W, PHOTO_H);
+    }
     applyFilter(ctx, PHOTO_W, PHOTO_H, state.filter.ops);
     return c;
   }
 
-  async function runSession() {
+  async function runSession(fromPeer = false) {
     if (state.busy || !state.stream) return;
+    if (room.role && !room.connected) return;
+    if (!fromPeer && room.connected) send({ t: "start", ...settingsPayload() });
+    if (dialog.open) dialog.close();
     state.busy = true;
-    shootBtn.disabled = true;
-    document.body.classList.add("busy");
+    updateShootButton();
     state.shots = [];
     thumbs.innerHTML = "";
     const total = state.layout.shots;
@@ -204,17 +295,266 @@
     } finally {
       shotCounter.hidden = true;
       state.busy = false;
-      shootBtn.disabled = false;
-      document.body.classList.remove("busy");
+      updateShootButton();
     }
   }
-  shootBtn.addEventListener("click", runSession);
+  shootBtn.addEventListener("click", () => runSession());
   document.addEventListener("keydown", (e) => {
-    if (e.code === "Space" && !dialog.open && document.activeElement !== captionInput && state.stream) {
+    const typing = document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement.type === "text";
+    if (e.code === "Space" && !dialog.open && !typing && !shootBtn.disabled) {
       e.preventDefault();
       runSession();
     }
   });
+
+  // ---------- Two-person rooms (WebRTC via PeerJS) ----------
+  // The free PeerJS broker only introduces the two browsers; video then flows
+  // directly between them, so nothing is stored on a server.
+  const ROOM_PREFIX = "olpb-room-";
+  const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+  function peerOptions() {
+    // ?peer=host:port lets you point at your own PeerJS server (handy for local testing).
+    const custom = new URLSearchParams(location.search).get("peer");
+    if (!custom) return { debug: 1 };
+    const [host, port] = custom.split(":");
+    return { host, port: Number(port) || 443, path: "/", secure: location.protocol === "https:", debug: 1 };
+  }
+
+  function newCode() {
+    const a = new Uint32Array(6);
+    crypto.getRandomValues(a);
+    return [...a].map((n) => CODE_CHARS[n % CODE_CHARS.length]).join("");
+  }
+
+  function normalizeCode(s) {
+    return (s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  }
+
+  function setStatus(msg, kind = "") {
+    friendStatus.textContent = msg;
+    friendStatus.className = "status" + (kind ? " " + kind : "");
+  }
+
+  function send(msg) {
+    if (room.conn && room.conn.open) room.conn.send(msg);
+  }
+
+  function showRoomUI() {
+    friendIdle.hidden = !!room.role;
+    friendRoom.hidden = !room.role;
+    const inRoom = !!room.role;
+    viewfinder.classList.toggle("duo", inRoom);
+    slotB.hidden = !inRoom;
+    labelA.hidden = !inRoom;
+    waitingMsg.hidden = room.connected;
+    labelA.textContent = "You";
+    labelB.textContent = "Your friend";
+    // keep the host on the left on both screens
+    const slots = slotB.parentElement;
+    const slotA = $("slotA");
+    if (room.role === "guest") slots.insertBefore(slotB, slotA);
+    else slots.insertBefore(slotA, slotB);
+    micToggle.hidden = !room.connected;
+    if (room.code) {
+      roomCodeEl.textContent = room.code;
+      roomLink.value = `${location.origin}${location.pathname}${location.search}#room=${room.code}`;
+      roomHint.textContent = room.role === "host" ? "Send this link to your friend:" : "You're in this room:";
+    }
+    updateShootButton();
+  }
+
+  async function getMic() {
+    try {
+      room.micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    } catch {
+      room.micStream = null; // talking is optional; photos still work
+    }
+  }
+
+  function outgoingStream() {
+    const tracks = [...state.stream.getVideoTracks()];
+    if (room.micStream) tracks.push(...room.micStream.getAudioTracks());
+    return new MediaStream(tracks);
+  }
+
+  function loadPeerLib() {
+    if (window.Peer) return true;
+    setStatus("Couldn't load the connection library. Check your internet connection and reload.", "bad");
+    return false;
+  }
+
+  async function createRoom() {
+    if (!loadPeerLib() || !(await startCamera())) return;
+    await getMic();
+    room.role = "host";
+    room.code = newCode();
+    setStatus("Setting up your room…");
+    room.peer = new Peer(ROOM_PREFIX + room.code.toLowerCase(), peerOptions());
+    room.peer.on("open", () => {
+      setStatus("Room ready. Waiting for your friend to join…");
+      showRoomUI();
+    });
+    room.peer.on("connection", (conn) => {
+      if (room.conn && room.conn.open) {
+        conn.on("open", () => { conn.send({ t: "full" }); setTimeout(() => conn.close(), 500); });
+        return;
+      }
+      wireConn(conn);
+    });
+    room.peer.on("call", (call) => {
+      if (room.call && room.call.open) return call.close();
+      call.answer(outgoingStream());
+      wireCall(call);
+    });
+    room.peer.on("error", onPeerError);
+    room.peer.on("disconnected", () => { if (room.peer && !room.peer.destroyed) room.peer.reconnect(); });
+    showRoomUI();
+  }
+
+  async function joinRoom(codeInput) {
+    const code = normalizeCode(codeInput);
+    if (code.length < 4) {
+      setStatus("Enter the room code your friend sent you.", "bad");
+      return;
+    }
+    if (!loadPeerLib() || !(await startCamera())) return;
+    await getMic();
+    room.role = "guest";
+    room.code = code;
+    setStatus("Connecting to your friend…");
+    showRoomUI();
+    room.peer = new Peer(peerOptions());
+    room.peer.on("open", () => {
+      const hostId = ROOM_PREFIX + code.toLowerCase();
+      wireConn(room.peer.connect(hostId, { reliable: true }));
+      wireCall(room.peer.call(hostId, outgoingStream()));
+    });
+    room.peer.on("error", onPeerError);
+    // If the room doesn't exist the broker doesn't always say so, so give up after a while.
+    const peerAtJoin = room.peer;
+    setTimeout(() => {
+      if (room.peer === peerAtJoin && !room.connected) {
+        setStatus("Couldn't connect to that room. Check the code, and make sure your friend still has the page open.", "bad");
+        leaveRoom(true);
+      }
+    }, 20000);
+  }
+
+  function wireConn(conn) {
+    room.conn = conn;
+    conn.on("open", () => {
+      if (room.role === "host") send({ t: "settings", ...settingsPayload() });
+      markConnected();
+    });
+    conn.on("data", onMessage);
+    conn.on("close", onPartnerLeft);
+    conn.on("error", onPartnerLeft);
+  }
+
+  function wireCall(call) {
+    room.call = call;
+    call.on("stream", (remote) => {
+      remoteVideo.srcObject = remote;
+      remoteVideo.play().catch(() => {});
+      markConnected();
+    });
+    call.on("close", onPartnerLeft);
+    call.on("error", onPartnerLeft);
+  }
+
+  function markConnected() {
+    // connected once both the data channel and the friend's video are up
+    if (!(room.conn && room.conn.open && remoteVideo.srcObject)) return;
+    if (room.connected) return;
+    room.connected = true;
+    setStatus("You're connected! Either of you can start the booth.", "ok");
+    showRoomUI();
+  }
+
+  function onMessage(msg) {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.t === "settings") applySettings(msg);
+    else if (msg.t === "start") {
+      applySettings(msg);
+      runSession(true);
+    } else if (msg.t === "full") {
+      setStatus("That room already has two people in it.", "bad");
+      leaveRoom(true);
+    }
+  }
+
+  function onPartnerLeft() {
+    if (!room.role) return;
+    const wasConnected = room.connected;
+    room.connected = false;
+    remoteVideo.srcObject = null;
+    if (room.call) { try { room.call.close(); } catch {} }
+    if (room.conn) { try { room.conn.close(); } catch {} }
+    room.call = null;
+    room.conn = null;
+    if (room.role === "host") {
+      if (wasConnected) setStatus("Your friend left. The room is still open if they want to rejoin.", "bad");
+      showRoomUI();
+    } else {
+      setStatus(wasConnected ? "Your friend left the room." : "Couldn't reach that room.", "bad");
+      leaveRoom(true);
+    }
+  }
+
+  function onPeerError(err) {
+    const type = err && err.type;
+    const msg = type === "unavailable-id"
+      ? "That room code is already taken. Try inviting again."
+      : type === "peer-unavailable"
+        ? "No room found with that code. Check it with your friend, and make sure they still have the page open."
+        : type === "network" || type === "server-error" || type === "socket-error"
+          ? "Couldn't reach the connection server. Check your internet and try again."
+          : type === "browser-incompatible"
+            ? "This browser doesn't support video calls. Try a recent Chrome, Firefox or Safari."
+            : "Connection problem: " + (err && err.message ? err.message : type || err);
+    setStatus(msg, "bad");
+    if (type !== "network" || !room.connected) leaveRoom(true);
+  }
+
+  function leaveRoom(keepStatus = false) {
+    if (room.conn && room.conn.open) { try { room.conn.send({ t: "bye" }); } catch {} }
+    if (room.peer) { try { room.peer.destroy(); } catch {} }
+    if (room.micStream) room.micStream.getTracks().forEach((t) => t.stop());
+    Object.assign(room, { peer: null, role: null, code: null, conn: null, call: null, micStream: null, connected: false });
+    remoteVideo.srcObject = null;
+    if (location.hash.startsWith("#room=")) history.replaceState(null, "", location.pathname + location.search);
+    if (!keepStatus) setStatus("");
+    showRoomUI();
+  }
+
+  $("createRoom").addEventListener("click", createRoom);
+  $("joinRoom").addEventListener("click", () => joinRoom(joinCode.value));
+  joinCode.addEventListener("keydown", (e) => { if (e.key === "Enter") joinRoom(joinCode.value); });
+  $("leaveRoom").addEventListener("click", () => leaveRoom());
+  $("copyLink").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(roomLink.value);
+      setStatus("Link copied. Send it to your friend!", "ok");
+    } catch {
+      roomLink.select();
+    }
+  });
+  micToggle.addEventListener("click", () => {
+    if (!room.micStream) return;
+    const on = micToggle.getAttribute("aria-pressed") !== "true";
+    room.micStream.getAudioTracks().forEach((t) => (t.enabled = on));
+    micToggle.setAttribute("aria-pressed", String(on));
+    micToggle.textContent = on ? "🎙️ Mic on" : "🔇 Mic off";
+  });
+  window.addEventListener("beforeunload", () => { if (room.peer) room.peer.destroy(); });
+
+  // Opened from an invite link: prefill the code so joining is one click.
+  const linkCode = normalizeCode((location.hash.match(/room=([A-Za-z0-9-]+)/) || [])[1]);
+  if (linkCode) {
+    joinCode.value = linkCode;
+    setStatus("Your friend invited you! Press Join to start your camera and connect.", "ok");
+  }
 
   // ---------- Compose ----------
   function composeStrip(shots) {

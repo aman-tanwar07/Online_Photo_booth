@@ -2,7 +2,9 @@
 
 A free, no-signup photo booth that runs entirely in the browser. Turn on your webcam, pick a filter, layout and frame, and the booth counts down and snaps a strip of photos you can download as a PNG.
 
-Nothing is uploaded anywhere: the camera feed and the photos stay on your device.
+Long-distance friends can use it together: one person creates a room and sends the link, the other joins from their own device, and you appear side by side in every shot.
+
+Nothing is uploaded anywhere: the camera feed and the photos stay on your devices.
 
 ## Features
 
@@ -14,6 +16,17 @@ Nothing is uploaded anywhere: the camera feed and the photos stay on your device
 - Optional caption and date printed under the photos
 - Download as PNG, or share straight from your phone where the browser supports it
 - Press <kbd>Space</kbd> to start the booth
+
+### Long-distance booth (two people, two devices)
+
+1. Press **Invite a friend** and send them the link (or the 6-letter room code).
+2. Your friend opens the link and presses **Join**. You can see and hear each other.
+3. Either of you presses **Start the booth together**. The countdown runs on both screens at once, and every photo shows you side by side (the person who created the room is on the left).
+4. Filter, layout, frame, timer and caption stay in sync, and each of you gets the finished strip to download.
+
+This uses WebRTC through [PeerJS](https://peerjs.com/). The free PeerJS server only introduces the two browsers; video goes directly between them. On some strict networks (some offices or mobile carriers) a direct connection isn't possible and the friends won't be able to connect; that would need a TURN relay server.
+
+For local testing you can point the app at your own PeerJS server with `?peer=host:port`.
 
 ## Run it locally
 
@@ -34,4 +47,4 @@ python3 -m http.server 8000
 
 - `index.html` – page structure
 - `style.css` – styles (light and dark mode)
-- `app.js` – camera, countdown, filters, strip composition and download
+- `app.js` – camera, countdown, filters, two-person rooms, strip composition and download

@@ -48,11 +48,25 @@ body {
   overflow: hidden;
   box-shadow: 0 10px 30px rgba(0,0,0,.15);
 }
+.slots { position: absolute; inset: 0; display: flex; }
+.slot { position: relative; flex: 1 1 0; min-width: 0; height: 100%; }
+.slot[hidden] { display: none; }
+.slot + .slot { border-left: 3px solid #000; }
 .viewfinder video {
   width: 100%; height: 100%;
   object-fit: cover;
   transform: scaleX(-1);
   display: block;
+}
+.who {
+  position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+  background: rgba(0,0,0,.55); color: #fff; font-size: .8rem;
+  padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+}
+.who[hidden], .waiting[hidden] { display: none; }
+.waiting {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #ddd; text-align: center; padding: 12px; background: #1a1418; font-size: .95rem;
 }
 .placeholder {
   position: absolute; inset: 0;
@@ -116,6 +130,16 @@ input[type="text"] {
   width: 100%; padding: 10px 12px; border-radius: 10px;
   border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit;
 }
+.friend { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.hint { margin: 0 0 10px; font-size: .88rem; color: var(--muted); }
+.btn.full { width: 100%; }
+.join-row { display: flex; gap: 8px; margin-top: 10px; }
+.join-row input { flex: 1; min-width: 0; }
+.room-code { margin: 10px 0 0; font-size: .88rem; color: var(--muted); }
+.room-code strong { color: var(--text); letter-spacing: .12em; font-size: 1rem; }
+.status { margin: 10px 0 0; font-size: .88rem; min-height: 1.2em; }
+.status.ok { color: #1f9d55; }
+.status.bad { color: var(--accent); }
 .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: .9rem; }
 
 dialog {
