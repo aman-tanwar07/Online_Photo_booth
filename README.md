@@ -46,6 +46,8 @@ python3 -m http.server 8000
 2. Under **Build and deployment**, set **Source** to *Deploy from a branch*, pick `main` and `/ (root)`, and save.
 3. After a minute the booth is live at `https://<your-username>.github.io/<repo-name>/`.
 
+When you change `style.css`, `data.js`, `app.js` or the fonts, bump the `?v=` number on their links in `index.html` so visitors don't get an old cached copy.
+
 ## Files
 
 - `index.html` – page structure
